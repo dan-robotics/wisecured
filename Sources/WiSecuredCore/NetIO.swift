@@ -10,6 +10,12 @@ import os
 public enum NetIO {
     // MARK: Plain DNS over UDP
 
+    /// A link-local IPv6 address (fe80::…) needs its interface ("fe80::1%en0") to be reachable.
+    public static func scoped(_ ip: String, interface: String?) -> String {
+        guard let interface, ip.lowercased().hasPrefix("fe80:"), !ip.contains("%") else { return ip }
+        return ip + "%" + interface
+    }
+
     public static func dns(server: String, name: String, type: UInt16 = DNSMessage.typeA,
                            via interfaceType: NWInterface.InterfaceType?, timeout: TimeInterval = 3) async -> (answered: Bool, outcome: DNSOutcome) {
         let parameters = NWParameters.udp
@@ -107,7 +113,7 @@ public enum NetIO {
                                 via interfaceType: NWInterface.InterfaceType? = nil, timeout: TimeInterval = 8) async -> HTTPResult? {
         let name = verifyName ?? host
         let tls = NWProtocolTLS.Options()
-        if Checks.ipv4(name) == nil { sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, name) }
+        if Checks.ipv4(name) == nil && !name.contains(":") { sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, name) }
         sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
             complete(Self.strictlyTrusted(sec_trust_copy_ref(trust).takeRetainedValue(), name: name))
@@ -116,7 +122,8 @@ public enum NetIO {
         parameters.preferNoProxies = true
         if let interfaceType { parameters.requiredInterfaceType = interfaceType }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: 443, using: parameters)
-        let request = "GET \(path) HTTP/1.1\r\nHost: \(name)\r\nUser-Agent: WiSecured\r\nAccept: \(accept)\r\nConnection: close\r\n\r\n"
+        let hostHeader = name.contains(":") ? "[\(name)]" : name   // an IPv6 address goes in brackets
+        let request = "GET \(path) HTTP/1.1\r\nHost: \(hostHeader)\r\nUser-Agent: WiSecured\r\nAccept: \(accept)\r\nConnection: close\r\n\r\n"
         guard let raw = await exchange(connection, request: Data(request.utf8), timeout: timeout, limit: 2_000_000) else { return nil }
         return parseHTTP(raw)
     }

@@ -11,6 +11,7 @@
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-blue">
+  <img alt="Apple Silicon + Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-lightgrey">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-orange">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green">
   <img alt="Status: early release" src="https://img.shields.io/badge/status-early%20release-yellow">
@@ -47,6 +48,8 @@ And when a network isn't safe: **Switch to my hotspot** — one click (in the dr
 | 10 | **Wi-Fi security** | Open (no password) or broken (WEP) networks |
 | 11 | **Known network** | Evil-twin signs: a network name you **trust** with a **different router**, or a name that was **encrypted before and is now open**. New networks and "same name, new router" (e.g. a chain café's other branch) are shown as info |
 | 12 | **Routing health** | Dead or conflicting routes, e.g. leftovers from a VPN set up on another network (read-only) |
+
+**IPv6-ready:** works on IPv6-only networks too (e.g. an iPhone hotspot on an IPv6-only mobile network), watching the real IPv6 router.
 
 **VPN- and proxy-aware:** the network tests are pinned to the Wi-Fi (or Ethernet) interface and skip any system proxy, so a VPN, split-tunnel routes or a proxy setting don't hide the network being judged. The dropdown shows "VPN on" when a tunnel is up; a proxy gets its own check.
 
@@ -109,9 +112,10 @@ Appears under **DNS answers** only when your DNS **rewrote** an answer (sent a n
   - `captive.apple.com`, `detectportal.firefox.com` — login-page and page-integrity tests (plain HTTP)
   - `www.apple.com` — checks that the switch to HTTPS is kept
   - `9.9.9.9` / `1.1.1.2` / `8.8.8.8` — Quad9 (threat blocking + DNSSEC), Cloudflare (malware blocking + DNSSEC), Google (DNSSEC): encrypted DNS (DoH) used as the reference, your choice first, reached by IP so DNS filters can't block it; plain DNS for the DNSSEC test (`dnssec-failed.org`)
-  - `192.0.2.53` — a reserved test address where nothing lives (any answer = interception)
+  - `192.0.2.53` and `2001:db8::53` — reserved test addresses (IPv4 and IPv6) where nothing lives (any answer = interception)
   - `www.apple.com`, `www.google.com`, `www.cloudflare.com`, `www.wikipedia.org`, `github.com` — certificate check (connects, sends nothing)
   - your network's / your Mac's own DNS server — the same test names
+  - on IPv6-only networks the same services at their IPv6 addresses (`2620:fe::fe`, `2606:4700:4700::1112`, `2001:4860:4860::8888`, `2a10:50c0::ad1:ff`, `2a13:1001::86:54:11:1`; `2606:4700:4700::1111` for your network's public address)
   - `94.140.14.14` (AdGuard) / `86.54.11.1` (DNS4EU) — only when you choose them as the reference
   - `1.1.1.1` (HTTPS) — your network's public address, to find its internet provider (owner lookups on)
   - `rdap.db.ripe.net`, `rdap.arin.net`, `rdap.apnic.net`, `rdap.lacnic.net`, `rdap.afrinic.net` (HTTPS) — who owns your provider's address and any rewritten DNS answer (owner lookups on, or when you click "Who owns this?"). The registry learns which address was asked about; your own address it already sees
@@ -128,9 +132,11 @@ Appears under **DNS answers** only when your DNS **rewrote** an answer (sent a n
 
 ## Install
 
+One download for every Mac: the app is **Universal** (Apple Silicon and Intel), for **macOS 15 or later**.
+
 1. Download the latest `WiSecured-<version>.dmg` from [**Releases**](https://github.com/dan-robotics/wisecured/releases/latest) and, optionally, check it: `shasum -a 256 WiSecured-*.dmg` against `SHA256SUMS.txt`.
 2. Open the DMG and drag **WiSecured** onto **Applications**.
-3. First launch: the app is ad-hoc signed, not notarized, so macOS blocks it once. Open it, then **System Settings › Privacy & Security › Open Anyway**.
+3. First launch: the app is ad-hoc signed (with Apple's hardened runtime), not notarized, so macOS blocks it once. Open it, then **System Settings › Privacy & Security › Open Anyway**.
 4. Allow **Location**, **Local Network** and **Notifications** when asked. A shield appears in the menu bar.
 
 Prefer not to run a downloaded binary? Build it yourself:
@@ -138,8 +144,8 @@ Prefer not to run a downloaded binary? Build it yourself:
 ```bash
 git clone https://github.com/dan-robotics/wisecured.git
 cd wisecured
-swift test        # 62 tests: every check's outcomes from simulated readings (no network)
-./build.sh        # → dist/<version>-<timestamp>/WiSecured.app + dist/WiSecured-<version>-<timestamp>.dmg
+swift test        # 70 tests: every check's outcomes from simulated readings (no network)
+./build.sh        # → dist/<version>-<timestamp>/WiSecured.app (Universal) + dist/WiSecured-<version>-<timestamp>.dmg
 ```
 
 Needs the Xcode command line tools with Swift 6.
@@ -158,7 +164,7 @@ Needs the Xcode command line tools with Swift 6.
 
 ## Status and roadmap
 
-**Early release (0.5.0).** 0.4.x was tested on a MacBook Pro M1 Pro, macOS 27.0.1: at home (with a DNS filter), on an iPhone hotspot (including switching to it and back) and with a VPN connected. 0.5.0's verdict rules are covered by tests with simulated readings, and its owner lookups and five reference providers were checked live; on-screen testing of the new settings is in progress. **Not yet tested on real public Wi-Fi** — reports welcome (use **Copy report**).
+**Early release (0.5.1).** Tested on a MacBook Pro M1 Pro, macOS 27.0.1: at home (with a DNS filter), on an iPhone hotspot — including one in **IPv6-only** mode — with switching to it and back, and with a VPN connected. The Intel build is made from the same code but **not yet tested on an Intel Mac**, and the app is **not yet tested on real public Wi-Fi** — reports welcome (use **Copy report**).
 
 Ideas for later: screenshots from real public Wi-Fi, notarized builds.
 

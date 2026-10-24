@@ -87,11 +87,17 @@ public struct NetworkContext: Sendable, Equatable {
     public var vpnInterfaces: [String]
     /// Interface the default route uses (a utun here means a full-tunnel VPN).
     public var defaultRouteInterface: String?
+    /// The network's IPv6 router on the physical interface (link-local, without the %interface tag).
+    public var routerIPv6: String?
+    /// IPv6-only network: macOS translates IPv4 for apps (CLAT46, e.g. an iPhone hotspot on an
+    /// IPv6-only mobile network). The IPv4 "router" 192.0.0.1 is then virtual.
+    public var ipv6Only: Bool
 
     public init(interfaceName: String? = nil, isWiFi: Bool = false, ssid: String? = nil, bssid: String? = nil,
                 securityRaw: Int? = nil, security: String = "unknown", isExpensive: Bool = false,
                 router: String? = nil, routerMAC: String? = nil, otherIPsWithRouterMAC: [String] = [],
-                dnsServers: [String] = [], dnsFromNetwork: [String] = [], dnsSetOnMac: [String] = [], vpnInterfaces: [String] = [], defaultRouteInterface: String? = nil) {
+                dnsServers: [String] = [], dnsFromNetwork: [String] = [], dnsSetOnMac: [String] = [], vpnInterfaces: [String] = [], defaultRouteInterface: String? = nil,
+                routerIPv6: String? = nil, ipv6Only: Bool = false) {
         self.interfaceName = interfaceName
         self.isWiFi = isWiFi
         self.ssid = ssid
@@ -107,9 +113,16 @@ public struct NetworkContext: Sendable, Equatable {
         self.dnsSetOnMac = dnsSetOnMac
         self.vpnInterfaces = vpnInterfaces
         self.defaultRouteInterface = defaultRouteInterface
+        self.routerIPv6 = routerIPv6
+        self.ipv6Only = ipv6Only
     }
 
     public var vpnOn: Bool { !vpnInterfaces.isEmpty }
+    /// The router address the identity check watches: the real IPv6 router on an IPv6-only
+    /// network (or one with no IPv4 router), else the IPv4 router.
+    public var identityAddress: String? { (ipv6Only || router == nil) ? (routerIPv6 ?? router) : router }
+    /// Every address the router answers on (IPv4 and IPv6), for "is this DNS the router?".
+    public var routerAddresses: [String] { [router, routerIPv6].compactMap { $0 } }
     public var displayName: String { ssid ?? (isWiFi ? "Wi-Fi (name hidden)" : (interfaceName ?? "Network")) }
 }
 

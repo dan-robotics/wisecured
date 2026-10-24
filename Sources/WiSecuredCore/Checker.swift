@@ -44,6 +44,25 @@ public struct Checker: Sendable {
             case .dns4eu: return "86.54.11.1"
             }
         }
+        /// IPv6 address, for IPv6-only networks (tested 2026-10-24: DoH + DNSSEC over IPv6).
+        public var plainDNSv6: String {
+            switch self {
+            case .quad9: return "2620:fe::fe"
+            case .cloudflare: return "2606:4700:4700::1112"
+            case .google: return "2001:4860:4860::8888"
+            case .adguard: return "2a10:50c0::ad1:ff"
+            case .dns4eu: return "2a13:1001::86:54:11:1"
+            }
+        }
+        var dohV6: URL { URL(string: "https://[\(plainDNSv6)]/dns-query")! }
+        /// AdGuard's certificate covers its IPv4 addresses but not its IPv6 one.
+        var dohV6CertificateName: String? {
+            switch self {
+            case .adguard: return "dns.adguard-dns.com"
+            case .dns4eu: return "protective.joindns4.eu"
+            default: return nil
+            }
+        }
         public var secondaryDNS: String {
             switch self {
             case .quad9: return "149.112.112.112"
@@ -89,7 +108,12 @@ public struct Checker: Sendable {
         let defaultRoute = routes.first { $0.isDefault && !$0.isScoped }
         let routerRoute = routes.first { $0.isDefault && $0.interface == physical?.name && $0.gatewayIsAddress }
         let router = routerRoute?.gateway
-        let identity = NetworkReader.routerIdentity(router: router)
+        var identity = NetworkReader.routerIdentity(router: router)
+        let ipv6Only = NetworkReader.isCLAT(forInterface: physical?.name)
+        let v6 = NetworkReader.ipv6Router(forInterface: physical?.name)
+        // IPv6-only (or no IPv4 router): 192.0.0.1 is virtual and has no hardware address —
+        // the real router is the IPv6 one, whose hardware address macOS records itself.
+        if (ipv6Only || router == nil), let mac = v6.mac { identity = (mac, [], identity.reachable) }
         let onWiFi = physical?.isWiFi ?? false
         return NetworkContext(
             interfaceName: physical?.name, isWiFi: onWiFi,
@@ -98,12 +122,13 @@ public struct Checker: Sendable {
             isExpensive: isExpensive, router: router, routerMAC: identity.mac, otherIPsWithRouterMAC: identity.others,
             dnsServers: NetworkReader.dnsServers(), dnsFromNetwork: NetworkReader.dnsServers(forInterface: physical?.name),
             dnsSetOnMac: NetworkReader.dnsSetOnMac(forInterface: physical?.name),
-            vpnInterfaces: NetworkReader.vpnInterfaces(in: routes), defaultRouteInterface: defaultRoute?.interface)
+            vpnInterfaces: NetworkReader.vpnInterfaces(in: routes), defaultRouteInterface: defaultRoute?.interface,
+            routerIPv6: v6.address, ipv6Only: ipv6Only)
     }
 
     /// The light 5-second watch: only the router's identity.
     public func routerFinding(_ context: NetworkContext, previousMAC: String?) -> Finding {
-        Checks.routerIdentity(router: context.router, mac: context.routerMAC, otherIPs: context.otherIPsWithRouterMAC, previousMAC: previousMAC)
+        Checks.routerIdentity(router: context.identityAddress, mac: context.routerMAC, otherIPs: context.otherIPsWithRouterMAC, previousMAC: previousMAC)
     }
 
     // MARK: Full check
@@ -126,7 +151,8 @@ public struct Checker: Sendable {
         async let firefox = NetIO.httpGet(host: "detectportal.firefox.com", path: "/success.txt", via: via)
         async let upgrade = NetIO.httpGet(host: "www.apple.com", path: "/", via: via)
         async let testNet = NetIO.dns(server: Checks.testNetDNS, name: "one.one.one.one", via: via, timeout: 2)
-        async let dnssec = NetIO.dns(server: reference.plainDNS, name: Checks.dnssecBrokenName, via: via, timeout: 4)
+        async let testNet6 = NetIO.dns(server: Checks.testNetDNS6, name: "one.one.one.one", via: via, timeout: 2)
+        async let dnssec = dnssecReading(context, via: via)
         async let anchors = dnsAnswerReadings(context, via: via)
         async let certs = certReadings(via: via)
         async let offNetwork = offNetworkReading(context)
@@ -160,21 +186,21 @@ public struct Checker: Sendable {
             devices[address] = FilterDevices.match(address: address, mac: mac, network: record, devices: filterDevices)
         }
         let candidate = localAddresses.first { address in
-            devices[address] == .unconfirmed && address != context.router && table.contains { $0.ip == address }
+            devices[address] == .unconfirmed && !context.routerAddresses.contains(address) && table.contains { $0.ip == address }
         }.flatMap { address in table.first { $0.ip == address }.map { LocalDevice(address: address, mac: $0.mac) } }
         let ownProvider = await provider
         let evidence = Checks.DNSEvidence(trustedNetwork: trusted, provider: ownProvider, owners: owners, devices: devices, lookupsOn: lookups)
 
         let findings: [Finding] = [
             Checks.captivePortal(.init(body: appleResult?.body, error: appleResult == nil ? "no answer" : nil)),
-            Checks.dnsInterception(testNetAnswered: (await testNet).answered),
+            Checks.dnsInterception(testNetAnswered: Checks.interceptionAnswered(v4: await testNet, v6: await testNet6)),
             Checks.dnsAnswers(answers.readings, referenceName: reference.name, server: answers.server,
                               fallback: answers.fallback, vpnOn: context.vpnOn, evidence: evidence),
-            Checks.dnssec((await dnssec).outcome, resolverName: reference.name),
+            Checks.dnssec(await dnssec, resolverName: reference.name),
             Checks.certificates(await certs),
-            Checks.routerIdentity(router: context.router, mac: context.routerMAC, otherIPs: context.otherIPsWithRouterMAC, previousMAC: previousRouterMAC),
+            Checks.routerIdentity(router: context.identityAddress, mac: context.routerMAC, otherIPs: context.otherIPsWithRouterMAC, previousMAC: previousRouterMAC),
             Checks.networkDNS(servers: context.dnsFromNetwork, router: context.router, setOnMac: context.dnsSetOnMac,
-                              devices: devices, trusted: trusted, offNetwork: await offNetwork),
+                              devices: devices, trusted: trusted, offNetwork: await offNetwork, routerAlternatives: context.routerIPv6.map { [$0] } ?? []),
             Checks.systemProxy(proxyReading(context)),
             Checks.pageIntegrity(.init(appleBody: appleResult?.body, firefoxBody: (await firefox)?.body, httpsUpgradeKept: upgradeKept)),
             Checks.wifiSecurity(isWiFi: context.isWiFi, securityRaw: context.securityRaw, securityName: context.security),
@@ -187,10 +213,20 @@ public struct Checker: Sendable {
                       filterCandidate: trusted ? candidate : nil)
     }
 
+    /// DNSSEC test at the reference's IPv4 address; its IPv6 address on an IPv6-only network or
+    /// when IPv4 can't be sent (macOS' network framework won't send to an IPv4 literal there).
+    func dnssecReading(_ context: NetworkContext, via: NWInterface.InterfaceType) async -> DNSOutcome {
+        if !context.ipv6Only {
+            let v4 = await NetIO.dns(server: reference.plainDNS, name: Checks.dnssecBrokenName, via: via, timeout: 4).outcome
+            if case .error = v4 {} else { return v4 }
+        }
+        return await NetIO.dns(server: reference.plainDNSv6, name: Checks.dnssecBrokenName, via: via, timeout: 4).outcome
+    }
+
     /// P2: a DNS server set by hand on a private address outside this network — does it answer
     /// at all (over any route, a VPN's included)? nil when it doesn't apply.
     func offNetworkReading(_ context: NetworkContext) async -> Checks.OffNetworkDNS? {
-        guard let first = context.dnsSetOnMac.first, Checks.isPrivate(first) else { return nil }
+        guard let first = context.dnsSetOnMac.first, Checks.ipv4(first) != nil, Checks.isPrivate(first) else { return nil }
         let local = context.interfaceName.flatMap { NetworkReader.interfaces().ipv4[$0] }
         guard !Checks.sameSubnet(first, local?.address, local?.mask) else { return nil }
         let answered = await NetIO.dns(server: first, name: "a.root-servers.net", via: nil, timeout: 2).answered
@@ -203,7 +239,8 @@ public struct Checker: Sendable {
         let candidates = (context.dnsServers.prefix(1) + context.dnsFromNetwork.prefix(1)).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         var last: (readings: [Checks.AnchorReading], server: String?, fallback: Bool) = ([], nil, false)
         for (index, server) in candidates.enumerated() {
-            let readings = await anchorReadings(server: server, via: via)
+            // A link-local IPv6 DNS server (fe80::…) is only reachable with its interface tag.
+            let readings = await anchorReadings(server: NetIO.scoped(server, interface: context.interfaceName), via: via)
             last = (readings, server, index > 0)
             let answered = readings.contains { if case .addresses = $0.network { return true }; return $0.network == .blocked }
             if answered { return last }
@@ -219,7 +256,11 @@ public struct Checker: Sendable {
                     var reference: DNSOutcome = .noAnswer
                     for candidate in self.reference.fallbackOrder {
                         reference = await NetIO.doh(name: anchor.name, endpoint: candidate.doh, certificateName: candidate.dohCertificateName)
-                        if case .error = reference { continue }
+                        if case .error = reference {
+                            // IPv4 unreachable (e.g. IPv6-only network): the same service over IPv6.
+                            reference = await NetIO.doh(name: anchor.name, endpoint: candidate.dohV6, certificateName: candidate.dohV6CertificateName)
+                            if case .error = reference { continue }
+                        }
                         break
                     }
                     return Checks.AnchorReading(name: anchor.name, expected: anchor.expected, network: await network, reference: reference)

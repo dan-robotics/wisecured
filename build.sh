@@ -5,13 +5,14 @@
 #   ./build.sh            → dist/<version>-<timestamp>/WiSecured.app + dist/WiSecured-<version>-<timestamp>.dmg
 #   ./build.sh --help
 #
-# Uses only built-in tools: swift, iconutil, codesign (ad-hoc, not notarized), hdiutil.
+# Builds one Universal app (Apple Silicon + Intel). Uses only built-in tools: swift, lipo, iconutil,
+# codesign (ad-hoc, hardened runtime, not notarized), hdiutil.
 # Never deletes anything: every build gets its own fresh folder and a uniquely named DMG.
 # First open on another Mac: System Settings › Privacy & Security › Open Anyway.
 
 set -euo pipefail
 
-VERSION="0.5.0"
+VERSION="0.5.1"
 BUNDLE_ID="io.github.dan-robotics.WiSecured"
 NAME="WiSecured"
 
@@ -35,9 +36,18 @@ if [[ ! -f Resources/AppIcon.icns || tools/make-icon.swift -nt Resources/AppIcon
   iconutil -c icns .build/icon/AppIcon.iconset -o Resources/AppIcon.icns
 fi
 
-echo "▶ 1/4  swift build (release)"
-swift build -c release --product WiSecured
-BIN="$(swift build -c release --product WiSecured --show-bin-path)/WiSecured"
+# Universal binary (0.5.1): Apple Silicon (arm64) + Intel (x86_64), joined with lipo.
+echo "▶ 1/4  swift build (release, Apple Silicon + Intel)"
+swift build -c release --product WiSecured --triple arm64-apple-macosx15.0 --scratch-path .build/arm64
+swift build -c release --product WiSecured --triple x86_64-apple-macosx15.0 --scratch-path .build/x86_64
+ARM="$(swift build -c release --product WiSecured --triple arm64-apple-macosx15.0 --scratch-path .build/arm64 --show-bin-path)/WiSecured"
+INTEL="$(swift build -c release --product WiSecured --triple x86_64-apple-macosx15.0 --scratch-path .build/x86_64 --show-bin-path)/WiSecured"
+[[ -f "${INTEL}" ]] || INTEL="$(find .build/x86_64 -type f -path '*Release/WiSecured' | head -1)"
+[[ -f "${ARM}" ]] || ARM="$(find .build/arm64 -type f -path '*Release/WiSecured' | head -1)"
+BIN=".build/universal-${STAMP}/WiSecured"
+mkdir -p "$(dirname "${BIN}")"
+lipo -create "${ARM}" "${INTEL}" -output "${BIN}"
+lipo -info "${BIN}"
 
 echo "▶ 2/4  assemble ${APP}"
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
@@ -68,7 +78,17 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "▶ 3/4  ad-hoc codesign"
-codesign --force --sign - --timestamp=none "${APP}"
+# Hardened runtime (0.5.1): blocks code injection into the app; Location then needs an entitlement.
+ENTS=".build/entitlements-${STAMP}.plist"
+mkdir -p .build
+cat > "${ENTS}" <<'ENTS_EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.personal-information.location</key><true/>
+</dict></plist>
+ENTS_EOF
+codesign --force --sign - --timestamp=none --options runtime --entitlements "${ENTS}" "${APP}"
 codesign --verify --verbose=1 "${APP}"
 
 echo "▶ 4/4  DMG → ${DMG}"

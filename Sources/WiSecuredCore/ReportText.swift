@@ -33,7 +33,11 @@ public enum ReportText {
         }
     }
 
-    /// Pure, tested: hides network names, MAC addresses and private/link-local IPv4 addresses.
+    /// Public DNS services' IPv6 addresses: evidence, not personal — kept.
+    static let knownIPv6 = Set(Checker.Reference.allCases.map(\.plainDNSv6) + ["2606:4700:4700::1111", "2620:fe::9", "2001:4860:4860::8844"])
+
+    /// Pure, tested: hides network names, MAC addresses, private/link-local IPv4 addresses and
+    /// every IPv6 address except public DNS services' (an IPv6 address can identify a connection).
     public static func mask(_ text: String, names: [String]) -> String {
         var out = text
         for name in Set(names).filter({ !$0.isEmpty }).sorted(by: { $0.count > $1.count }) {
@@ -46,6 +50,17 @@ public enum ReportText {
         for (pattern, replacement) in patterns {
             out = out.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
-        return out
+        // IPv6: candidates with at least two colons, checked by the system parser before masking.
+        let v6 = try! NSRegularExpression(pattern: #"(?<![0-9A-Za-z:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:%[A-Za-z0-9]+)?"#)
+        let source = out as NSString
+        var result = "", last = 0
+        for match in v6.matches(in: out, range: NSRange(location: 0, length: source.length)) {
+            let found = source.substring(with: match.range)
+            let bare = found.split(separator: "%").first.map(String.init) ?? found
+            guard Owners.ipv6Bytes(bare) != nil, !knownIPv6.contains(bare.lowercased()) else { continue }
+            result += source.substring(with: NSRange(location: last, length: match.range.location - last)) + "‹ipv6›"
+            last = match.range.location + match.range.length
+        }
+        return result + source.substring(from: last)
     }
 }

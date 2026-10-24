@@ -17,6 +17,8 @@ public enum Checks {
     ]
     /// A reserved documentation address (TEST-NET-1) where no DNS server exists.
     public static let testNetDNS = "192.0.2.53"
+    /// The IPv6 documentation prefix's equivalent (RFC 3849), for IPv6-only networks.
+    public static let testNetDNS6 = "2001:db8::53"
     /// Deliberately broken DNSSEC: a validating resolver must refuse it.
     public static let dnssecBrokenName = "dnssec-failed.org"
     public static let tlsHosts = ["www.apple.com", "www.google.com", "www.cloudflare.com", "www.wikipedia.org", "github.com"]
@@ -50,6 +52,15 @@ public enum Checks {
     }
 
     // MARK: 2 · DNS interception
+
+    /// Answered at either test address → true; sent but unanswered → false; couldn't be sent at
+    /// all (e.g. IPv4 on an IPv6-only network and IPv6 not routed) → nil, shown as "Couldn't test"
+    /// — never a green "Not intercepted" for a test that didn't happen (fixed in 0.5.1).
+    public static func interceptionAnswered(v4: (answered: Bool, outcome: DNSOutcome), v6: (answered: Bool, outcome: DNSOutcome)) -> Bool? {
+        if v4.answered || v6.answered { return true }
+        let sent = { (o: DNSOutcome) -> Bool in if case .error = o { return false }; return true }
+        return sent(v4.outcome) || sent(v6.outcome) ? false : nil
+    }
 
     public static func dnsInterception(testNetAnswered: Bool?) -> Finding {
         guard let answered = testNetAnswered else {
@@ -151,14 +162,14 @@ public enum Checks {
         let who = fallback
             ? "The network's DNS\(asked) was tested — your \(vpnOn ? "VPN's DNS server" : "own DNS server") isn't reachable over this \(vpnOn ? "Wi-Fi" : "network"). It"
             : "Your DNS\(asked)"
-        var mismatched: [(name: String, got: [String])] = [], blocked: [String] = [], matched = 0, untested = 0
+        var mismatched: [(name: String, got: [String], truth: [String])] = [], blocked: [String] = [], matched = 0, untested = 0
         for r in readings {
             // The truth is the encrypted answer when it worked, else the well-known addresses.
             let truth: Set<String> = { if case .addresses(let set) = r.reference { return set } else { return r.expected } }()
             switch r.network {
             case .addresses(let got):
                 if got.isDisjoint(with: truth) && got.isDisjoint(with: r.expected) {
-                    mismatched.append((r.name, got.sorted()))
+                    mismatched.append((r.name, got.sorted(), truth.sorted()))
                 } else { matched += 1 }
             case .blocked: blocked.append(r.name)
             default: untested += 1
@@ -172,9 +183,11 @@ public enum Checks {
                 let judged = m.got.map { ($0, judgeRewrite($0, e)) }
                 worst = max(worst, judged.map(\.1.status).max() ?? .danger)
                 if judged.contains(where: { !isPrivate($0.0) && !isLoopback($0.0) && e.owners[$0.0] == nil }) { unknownOwner = true }
-                lines.append("\(m.name) → " + judged.map { "\($0.0) (\($0.1.note))" }.joined(separator: ", "))
+                lines.append("\(m.name) → " + judged.map { "\($0.0) (\($0.1.note))" }.joined(separator: ", ")
+                             + "; \(referenceName) says \(m.truth.joined(separator: ", "))")
             }
-            let seen = "\(who) gave different addresses than encrypted \(referenceName): " + lines.joined(separator: "; ") + "."
+            let count = mismatched.count == 1 ? "1 of the \(readings.count) test names" : "\(mismatched.count) of the \(readings.count) test names"
+            let seen = "\(who) answered \(count) differently from encrypted \(referenceName). " + lines.joined(separator: ". ") + "."
             switch worst {
             case .ok:
                 parts.append(Part(status: .ok, summary: "Your filter", seen: seen,
@@ -185,8 +198,8 @@ public enum Checks {
                                   action: "If it's your filter, choose \"This is my filter\" below so WiSecured recognises it from now on."))
             case .warn:
                 parts.append(Part(status: .warn, summary: "Rewritten by your provider", seen: seen,
-                                  meaning: "Internet-provider filters work like this (security or parental filters): blocked names are sent to the provider's own servers. WiSecured can't see inside the provider — the evidence is that the address belongs to it.",
-                                  action: "If you didn't expect a filter, check your router's DNS settings and your provider account. On a network you don't control, prefer your hotspot."))
+                                  meaning: "Your internet provider is filtering DNS. Filters such as security or parental controls send blocked names to the provider's own servers, and they often block other DNS services' names (like one.one.one.one) so devices can't get around the filter. WiSecured can't see inside the provider; the evidence is that the address belongs to it.",
+                                  action: "If you didn't set up a filter, check your router's DNS settings and your provider account (for example a security or parental filter). On a network you don't control, prefer your hotspot."))
             default:
                 parts.append(Part(status: .danger, summary: "Fake answers (\(mismatched.count) of \(readings.count))", seen: seen,
                                   meaning: "The network is changing DNS answers. That can send you to fake copies of real websites."
@@ -322,7 +335,11 @@ public enum Checks {
 
     /// `devices` / `trusted` = option D (filter devices the user confirmed on a Trusted network).
     public static func networkDNS(servers: [String], router: String?, setOnMac: [String] = [],
-                                  devices: [String: FilterMatch] = [:], trusted: Bool = false, offNetwork: OffNetworkDNS? = nil) -> Finding {
+                                  devices: [String: FilterMatch] = [:], trusted: Bool = false, offNetwork: OffNetworkDNS? = nil,
+                                  routerAlternatives: [String] = []) -> Finding {
+        // The router can answer on more than one address (IPv4 and IPv6 link-local).
+        let routerAddresses = Set(([router].compactMap { $0 } + routerAlternatives).map(unscoped))
+        let isRouter = { (ip: String) in routerAddresses.contains(unscoped(ip)) }
         if let off = offNetwork, !off.answered, setOnMac.contains(off.address) {
             return Finding(.networkDNS, .warn, summary: "DNS not on this network",
                            seen: "This Mac's DNS is set by hand to \(off.address), which isn't on the network you're on now and didn't answer a test (not through a VPN either).",
@@ -346,7 +363,7 @@ public enum Checks {
                            meaning: "Your own DNS filter handles DNS on this trusted network.")
         }
         if !setOnMac.isEmpty {
-            let handed = servers.isEmpty ? "nothing" : servers.joined(separator: ", ") + (servers.first == router ? " (the router)" : "")
+            let handed = servers.isEmpty ? "nothing" : servers.joined(separator: ", ") + (servers.first.map(isRouter) == true ? " (the router)" : "")
             return Finding(.networkDNS, .info, summary: "Set on this Mac",
                            seen: "This Mac uses \(setOnMac.joined(separator: ", ")), set by hand (System Settings or a script). The network hands out \(handed).",
                            meaning: "Your own DNS choice overrides the network's — normal if you set it (e.g. Pi-hole, Quad9). If you didn't, DNS-changer malware does exactly this.",
@@ -356,7 +373,7 @@ public enum Checks {
             return Finding(.networkDNS, .unknown, summary: "None", seen: "No DNS server is configured.", meaning: "No network, or still connecting.")
         }
         let tailscale = servers.filter { $0 == "100.100.100.100" }
-        let others = servers.filter { $0 != router && !tailscale.contains($0) }
+        let others = servers.filter { !isRouter($0) && !tailscale.contains($0) }
         let privateOthers = others.filter(isPrivate)
         if !privateOthers.isEmpty {
             return Finding(.networkDNS, .info, summary: "Another local device",
@@ -369,6 +386,9 @@ public enum Checks {
                        seen: "DNS servers: \(servers.joined(separator: ", ")).",
                        meaning: tailscale.isEmpty ? "DNS is handled by the router or a public service." : "Tailscale's MagicDNS handles DNS (encrypted inside your tailnet).")
     }
+
+    /// "fe80::1%en0" → "fe80::1"
+    static func unscoped(_ ip: String) -> String { ip.split(separator: "%").first.map(String.init) ?? ip }
 
     static func isPrivate(_ ip: String) -> Bool {
         let p = ip.split(separator: ".").compactMap { Int($0) }

@@ -66,6 +66,41 @@ public enum Owners {
         .lacnic: [177, 179, 181, 186, 187, 189, 190, 191, 200, 201],
     ]
 
+    /// IANA's RDAP bootstrap for IPv6 (data.iana.org/rdap/ipv6.json, fetched 2026-10-24).
+    static let ipv6Prefixes: [Registry: [String]] = [
+        .afrinic: ["2001:4200::/23", "2c00::/12"],
+        .apnic: ["2001:200::/23", "2001:4400::/23", "2001:8000::/19", "2001:a000::/20", "2001:b000::/20", "2001:c00::/23", "2001:e00::/23", "2400::/12", "2410::/12"],
+        .arin: ["2001:1800::/23", "2001:400::/23", "2001:4800::/23", "2600::/12", "2610::/23", "2620::/23", "2630::/12"],
+        .ripe: ["2001:1400::/22", "2001:1a00::/23", "2001:1c00::/22", "2001:2000::/19", "2001:4000::/23", "2001:4600::/23", "2001:4a00::/23", "2001:4c00::/23", "2001:5000::/20", "2001:600::/23", "2001:800::/22", "2003::/18", "2a00::/12", "2a10::/12"],
+        .lacnic: ["2001:1200::/23", "2800::/12"],
+    ]
+
+    static func ipv6Bytes(_ text: String) -> [UInt8]? {
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, text, &addr) == 1 else { return nil }
+        return withUnsafeBytes(of: addr) { Array($0) }
+    }
+
+    static func ipv6(_ ip: [UInt8], in prefix: String) -> Bool {
+        let parts = prefix.split(separator: "/")
+        guard parts.count == 2, let net = ipv6Bytes(String(parts[0])), let bits = Int(parts[1]) else { return false }
+        for i in 0..<16 {
+            let take = max(0, min(8, bits - i * 8))
+            if take == 0 { break }
+            let mask = UInt8(truncatingIfNeeded: 0xff << (8 - take))
+            if ip[i] & mask != net[i] & mask { return false }
+        }
+        return true
+    }
+
+    /// A public (global unicast) IPv6 address: 2000::/3, without the documentation prefix.
+    public static func isPublicIPv6(_ ip: String) -> Bool {
+        guard let b = ipv6Bytes(ip) else { return false }
+        return b[0] & 0xe0 == 0x20 && !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8)
+    }
+
+    public static func isPublic(_ ip: String) -> Bool { isPublicIPv4(ip) || isPublicIPv6(ip) }
+
     /// A public, routable IPv4 address (not private, loopback, link-local, shared CGNAT, test or multicast).
     public static func isPublicIPv4(_ ip: String) -> Bool {
         guard let v = Checks.ipv4(ip) else { return false }
@@ -81,6 +116,9 @@ public enum Owners {
     }
 
     public static func registry(for ip: String) -> Registry? {
+        if isPublicIPv6(ip), let bytes = ipv6Bytes(ip) {
+            return Registry.allCases.first { (ipv6Prefixes[$0] ?? []).contains { ipv6(bytes, in: $0) } } ?? .arin
+        }
         guard isPublicIPv4(ip), let v = Checks.ipv4(ip) else { return nil }
         let first = UInt8(v >> 24)
         return Registry.allCases.first { firstOctets[$0]?.contains(first) == true } ?? .arin
@@ -169,7 +207,7 @@ public actor OwnerLookup {
 
     public func owners(of ips: [String], refresh: Bool = false) async -> [String: OwnerInfo] {
         var result: [String: OwnerInfo] = [:]
-        for ip in ips where Owners.isPublicIPv4(ip) {
+        for ip in ips where Owners.isPublic(ip) {
             if let info = await owner(of: ip, refresh: refresh) { result[ip] = info }
         }
         return result
@@ -182,7 +220,7 @@ public actor OwnerLookup {
         if !refresh, let hit = publicAddresses[key], Date().timeIntervalSince(hit.at) < 1800 {
             ip = hit.ip
         } else {
-            ip = await Self.publicIPv4(via: interfaceType)
+            ip = await Self.publicAddress(via: interfaceType)
             publicAddresses[key] = (ip, Date())
         }
         guard let ip else { return nil }
@@ -195,13 +233,16 @@ public actor OwnerLookup {
         return owners[ip]?.info
     }
 
-    /// The network's public IPv4 address, from Cloudflare's trace page at 1.1.1.1 (by IP, the
-    /// certificate is valid for it). Your registry already sees this address on every connection.
-    static func publicIPv4(via interfaceType: NWInterface.InterfaceType?) async -> String? {
-        guard let r = await NetIO.httpsGet(host: "1.1.1.1", path: "/cdn-cgi/trace", via: interfaceType), r.status == 200 else { return nil }
-        for line in r.body.split(separator: "\n") where line.hasPrefix("ip=") {
-            let ip = String(line.dropFirst(3))
-            return Owners.isPublicIPv4(ip) ? ip : nil
+    /// The network's public address, from Cloudflare's trace page at 1.1.1.1 — or over IPv6 at
+    /// 2606:4700:4700::1111 when IPv4 isn't reachable (IPv6-only networks). By IP; the certificate
+    /// is valid for both. Your registry already sees this address on every connection.
+    static func publicAddress(via interfaceType: NWInterface.InterfaceType?) async -> String? {
+        for host in ["1.1.1.1", "2606:4700:4700::1111"] {
+            guard let r = await NetIO.httpsGet(host: host, path: "/cdn-cgi/trace", via: interfaceType), r.status == 200 else { continue }
+            for line in r.body.split(separator: "\n") where line.hasPrefix("ip=") {
+                let ip = String(line.dropFirst(3))
+                if Owners.isPublic(ip) { return ip }
+            }
         }
         return nil
     }

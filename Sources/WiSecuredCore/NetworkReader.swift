@@ -272,6 +272,38 @@ public enum NetworkReader {
         return dnsServers()
     }
 
+    /// The IPv6 router macOS learned for an interface, and the router's hardware address as macOS
+    /// recorded it (IPv6 service state: Router + NetworkSignature "IPv6.RouterHardwareAddress").
+    public static func ipv6Router(forInterface name: String?) -> (address: String?, mac: String?) {
+        guard let state = serviceState(family: "IPv6", interface: name) else { return (nil, nil) }
+        let address = (state["Router"] as? String).map { $0.split(separator: "%").first.map(String.init) ?? $0 }
+        var mac: String?
+        if let signature = state["NetworkSignature"] as? String {
+            for part in signature.split(separator: ";") where part.hasPrefix("IPv6.RouterHardwareAddress=") {
+                mac = String(part.dropFirst("IPv6.RouterHardwareAddress=".count)).lowercased()
+            }
+        }
+        return (address == "fe80::" ? nil : address, mac)
+    }
+
+    /// IPv6-only network with IPv4 translated by macOS (IPv4 service state "CLAT46").
+    public static func isCLAT(forInterface name: String?) -> Bool {
+        (serviceState(family: "IPv4", interface: name)?["CLAT46"] as? Bool) ?? false
+    }
+
+    /// State:/Network/Service/<id>/<family> for the service on `interface`.
+    static func serviceState(family: String, interface name: String?) -> [String: Any]? {
+        guard let name, let store = SCDynamicStoreCreate(nil, "WiSecured" as CFString, nil, nil),
+              let keys = SCDynamicStoreCopyKeyList(store, "State:/Network/Service/.*/\(family)" as CFString) as? [String]
+        else { return nil }
+        for key in keys {
+            if let value = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any], value["InterfaceName"] as? String == name {
+                return value
+            }
+        }
+        return nil
+    }
+
     /// DNS servers set by hand on this Mac for one interface's service (Setup: keys — System
     /// Settings or a script such as a DNS auto-switcher). Empty when the network's are used.
     public static func dnsSetOnMac(forInterface name: String?) -> [String] {

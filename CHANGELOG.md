@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.1] — 2026-10-24 — IPv6-only networks, no false green, IPv6 masking, hardened runtime
+
+- **Fixed — IPv6 support.** On IPv6-only networks (e.g. an iPhone hotspot on an IPv6-only mobile network, where macOS translates IPv4 through a virtual router 192.0.0.1) four checks couldn't run: DNS answers, router identity, DNSSEC and the network DNS server. Now link-local DNS servers (fe80::…) are asked with their interface, the real IPv6 router and its hardware address are watched, and DNSSEC and encrypted DNS use the services' IPv6 addresses when IPv4 can't be reached.
+- **Fixed a false green**: DNS interception showed "Not intercepted" on IPv6-only networks although the test couldn't be sent. It now also tests over IPv6, and shows "Couldn't test" if nothing could be sent.
+- **Owner lookups over IPv6**: your provider is found on IPv6-only networks too.
+- **Copy report masks IPv6 addresses** (privacy fix).
+- **Clearer DNS answers text**: shows the correct answer next to the rewritten one, and explains why filters block DNS services' names.
+- **Universal app: Apple Silicon + Intel** in one download (the Intel build is not yet tested on an Intel Mac).
+- **Hardened runtime** (blocks code injection).
+- Tested by Daniel on his iPhone hotspot in IPv6-only mode.
+- 70 tests.
+
+
 ## [0.5.0] — 2026-10-23 — Evidence instead of guesses; Secure my DNS, DNS rules, Proxy Auto
 
 - **DNS answers — evidence-based:** a rewritten answer stays 🔴 unless there's proof. 🟡 **"Rewritten by your provider"** when the address is registered to the same organisation as your network's own public address (shared registry handle or abuse-mail domain); 🟢 **"Your filter"** for a filter device you confirmed (address + hardware ID, on that Trusted network); 🔵 an unconfirmed local device on a Trusted network; a confirmed filter answering with a different hardware ID → 🔴. Without that evidence, results are exactly as in 0.4.1.
