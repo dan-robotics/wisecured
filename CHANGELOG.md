@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0] — 2026-12-13 — Speed widget: live download / upload
+
+### Added
+- **Speed widget** (off until you show it): a floating card with your **live download and upload speed**, updated every second, each with a **60-second graph**.
+  - **KB / MB / GB / Auto** buttons right on the card, or **bits** (Mb/s, like broadband speeds).
+  - **Totals**: download / upload since your last reset, kept across restarts (↺ on the card or right-click › Reset Totals).
+  - Show or hide download, upload and totals separately; mini mode, lock position, keep on top, click-through, opacity.
+  - Right-click the menu bar icon › **Show Speed Widget**, or the new Settings tab **Speed widget**.
+- Measures the network you're connected to (Wi-Fi, Ethernet, iPhone USB) from macOS's own counters; VPN traffic isn't counted twice. Read-only: sends nothing, needs no permission.
+- 80 tests (10 new).
+
+### Install / update
+Download `WiSecured-0.6.0.dmg` below (optional: compare with `SHA256SUMS.txt`), drag it to Applications (replace) and open it. Your settings and Keychain entries are kept.
+
 ## [0.5.1] — 2026-10-24 — IPv6-only networks, no false green, IPv6 masking, hardened runtime
 
 - **Fixed — IPv6 support.** On IPv6-only networks (e.g. an iPhone hotspot on an IPv6-only mobile network, where macOS translates IPv4 through a virtual router 192.0.0.1) four checks couldn't run: DNS answers, router identity, DNSSEC and the network DNS server. Now link-local DNS servers (fe80::…) are asked with their interface, the real IPv6 router and its hardware address are watched, and DNSSEC and encrypted DNS use the services' IPv6 addresses when IPv4 can't be reached.

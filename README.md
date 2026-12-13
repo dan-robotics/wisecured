@@ -69,6 +69,14 @@ A network that changes DNS answers can be an attacker — or your internet provi
 
 **Copy report** (dropdown) copies the latest check as text to share — network names, hardware addresses and local addresses masked.
 
+### Speed widget (new in 0.6.0, off until you show it)
+
+A floating card with your **live download and upload speed**, updated every second, each with a 60-second graph, plus **totals** since you last reset them.
+- Turn it on: right-click the menu bar icon › **Show Speed Widget**, or Settings › **Speed widget**.
+- **KB · MB · GB · Auto** buttons on the card; optionally in **bits** (Mb/s, like broadband speeds). 1 KB = 1000 bytes, as macOS shows sizes.
+- Right-click the card: show or hide Download, Upload and Totals, Reset Totals, Mini Mode, Lock Position, Keep on Top. Settings adds opacity and click-through.
+- It measures the network you're connected to (Wi-Fi, Ethernet or iPhone USB) from macOS's own counters; VPN traffic isn't counted twice. It sends nothing and needs no permission. Totals are kept across restarts and count while WiSecured runs (every 5 s while the card is hidden).
+
 ### Switch to your hotspot
 1. **Settings › Hotspot:** pick your phone's hotspot from your Mac's saved networks (or type its name) and type its password **once**. The password is stored only in your **macOS Keychain** — never in a file or a log; remove it there anytime.
 2. When a network looks wrong, click **Switch to my hotspot**. WiSecured asks first (you'll be offline for a few seconds), joins, and re-checks.
@@ -164,7 +172,7 @@ Needs the Xcode command line tools with Swift 6.
 
 ## Status and roadmap
 
-**Early release (0.5.1).** Tested on a MacBook Pro M1 Pro, macOS 27.0.1: at home (with a DNS filter), on an iPhone hotspot — including one in **IPv6-only** mode — with switching to it and back, and with a VPN connected. The Intel build is made from the same code but **not yet tested on an Intel Mac**, and the app is **not yet tested on real public Wi-Fi** — reports welcome (use **Copy report**).
+**Early release (0.6.0).** Tested on a MacBook Pro M1 Pro, macOS 27.0.1: at home (with a DNS filter), on an iPhone hotspot — including one in **IPv6-only** mode — with switching to it and back, and with a VPN connected. The Intel build is made from the same code but **not yet tested on an Intel Mac**, and the app is **not yet tested on real public Wi-Fi** — reports welcome (use **Copy report**).
 
 Ideas for later: screenshots from real public Wi-Fi, notarized builds.
 

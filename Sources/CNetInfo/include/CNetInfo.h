@@ -25,4 +25,9 @@ typedef struct {
 /// Fills `out` with up to `max` IPv4 routes. Returns the number written (>= 0) or -errno.
 int wn_routes(wn_route *out, int max, int *total);
 
+/// Total bytes received / sent since boot on the physical links that are up (en*: Wi-Fi,
+/// Ethernet, USB tethering; never VPN tunnels, so nothing is counted twice).
+/// Returns the number of links counted (>= 0), or -errno.
+int wn_link_bytes(unsigned long long *bytes_in, unsigned long long *bytes_out);
+
 #endif

@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
+    private var speedWidget: SpeedWidgetController?
     private var cancellables: Set<AnyCancellable> = []
 
     init(edition: Edition, tools: PersonalTools?, aboutNote: String?) {
@@ -55,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             actions: DropdownActions(openSettings: { [weak self] in self?.showSettings() },
                                      quit: { NSApp.terminate(nil) },
                                      runTool: { [weak self] action in self?.runTool(action) })))
+
+        speedWidget = SpeedWidgetController(settings: settings, actions: SpeedWidgetActions(
+            openSettings: { [weak self] in self?.showSettings() },
+            hide: { [weak self] in self?.settings.widgetVisible = false }))
 
         monitor.$report.combineLatest(monitor.$checking, settings.$showNetworkName)
             .receive(on: RunLoop.main)
@@ -112,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if let monitor, monitor.settings.hotspotSSID != nil {
             menu.addItem(menuItem("Switch to my hotspot", #selector(hotspotFromMenu), ""))
         }
+        menu.addItem(menuItem(settings.widgetVisible ? "Hide Speed Widget" : "Show Speed Widget", #selector(toggleSpeedWidget), ""))
         menu.addItem(menuItem("Settings…", #selector(settingsFromMenu), ","))
         menu.addItem(menuItem("About WiSecured", #selector(aboutFromMenu), ""))
         if let tools, !tools.groups.isEmpty {
@@ -165,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TerminalRunner.confirmAndRun(action)
     }
     @objc private func settingsFromMenu() { showSettings() }
+    @objc private func toggleSpeedWidget() { settings.widgetVisible.toggle() }
     @objc private func quitFromMenu() { NSApp.terminate(nil) }
 
     @objc private func aboutFromMenu() {
@@ -191,7 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showSettings() {
         popover.performClose(nil)
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, monitor: monitor!, edition: edition, aboutNote: aboutNote)))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, monitor: monitor!, edition: edition, aboutNote: aboutNote,
+                                                                                                   resetWidgetPosition: { [weak self] in self?.speedWidget?.resetPosition() },
+                                                                                                   resetTotals: { [weak self] in self?.speedWidget?.resetTotals() })))
             window.title = "WiSecured Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false

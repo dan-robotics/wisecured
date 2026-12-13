@@ -42,6 +42,19 @@ final class AppSettings: ObservableObject {
     @Published var proxyHost: String { didSet { defaults.set(proxyHost, forKey: "proxyHost") } }
     @Published var proxyPort: Int { didSet { defaults.set(proxyPort, forKey: "proxyPort") } }
 
+    /// 0.6.0 Speed widget (floating card, off until the user shows it).
+    @Published var widgetVisible: Bool { didSet { defaults.set(widgetVisible, forKey: "widgetVisible") } }
+    @Published var widgetShowsDownload: Bool { didSet { defaults.set(widgetShowsDownload, forKey: "widgetShowsDownload") } }
+    @Published var widgetShowsUpload: Bool { didSet { defaults.set(widgetShowsUpload, forKey: "widgetShowsUpload") } }
+    @Published var widgetMini: Bool { didSet { defaults.set(widgetMini, forKey: "widgetMini") } }
+    @Published var widgetLocked: Bool { didSet { defaults.set(widgetLocked, forKey: "widgetLocked") } }
+    @Published var widgetOnTop: Bool { didSet { defaults.set(widgetOnTop, forKey: "widgetOnTop") } }
+    @Published var widgetClickThrough: Bool { didSet { defaults.set(widgetClickThrough, forKey: "widgetClickThrough") } }
+    @Published var widgetOpacity: Double { didSet { defaults.set(widgetOpacity, forKey: "widgetOpacity") } }
+    @Published var speedUnit: SpeedUnit { didSet { defaults.set(speedUnit.rawValue, forKey: "speedUnit") } }
+    @Published var speedInBits: Bool { didSet { defaults.set(speedInBits, forKey: "speedInBits") } }
+    @Published var widgetShowsTotals: Bool { didSet { defaults.set(widgetShowsTotals, forKey: "widgetShowsTotals") } }
+
     init() {
         fullCheckMinutes = defaults.object(forKey: "fullCheckMinutes") as? Int ?? 15
         watchSeconds = defaults.object(forKey: "watchSeconds") as? Int ?? 5
@@ -60,6 +73,17 @@ final class AppSettings: ObservableObject {
         proxyMode = ProxyMode(rawValue: defaults.string(forKey: "proxyMode") ?? "") ?? .notManaged
         proxyHost = defaults.string(forKey: "proxyHost") ?? ""
         proxyPort = defaults.object(forKey: "proxyPort") as? Int ?? 0
+        widgetVisible = defaults.object(forKey: "widgetVisible") as? Bool ?? false
+        widgetShowsDownload = defaults.object(forKey: "widgetShowsDownload") as? Bool ?? true
+        widgetShowsUpload = defaults.object(forKey: "widgetShowsUpload") as? Bool ?? true
+        widgetMini = defaults.object(forKey: "widgetMini") as? Bool ?? false
+        widgetLocked = defaults.object(forKey: "widgetLocked") as? Bool ?? false
+        widgetOnTop = defaults.object(forKey: "widgetOnTop") as? Bool ?? true
+        widgetClickThrough = defaults.object(forKey: "widgetClickThrough") as? Bool ?? false
+        widgetOpacity = defaults.object(forKey: "widgetOpacity") as? Double ?? 1
+        speedUnit = SpeedUnit(rawValue: defaults.string(forKey: "speedUnit") ?? "") ?? .auto
+        speedInBits = defaults.object(forKey: "speedInBits") as? Bool ?? false
+        widgetShowsTotals = defaults.object(forKey: "widgetShowsTotals") as? Bool ?? true
     }
 
     var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }

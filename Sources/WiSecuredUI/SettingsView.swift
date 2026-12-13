@@ -8,6 +8,8 @@ struct SettingsView: View {
     @ObservedObject var monitor: Monitor
     let edition: Edition
     let aboutNote: String?
+    var resetWidgetPosition: () -> Void = {}
+    var resetTotals: () -> Void = {}
     @State private var launchAtLogin = false
     @State private var loginError: String?
     @State private var pickedHotspot = ""
@@ -25,12 +27,47 @@ struct SettingsView: View {
             hotspotTab.tabItem { Label("Hotspot", systemImage: "personalhotspot") }
             secureTab.tabItem { Label("Secure DNS", systemImage: "lock.icloud") }
             rulesTab.tabItem { Label("DNS & proxy", systemImage: "arrow.triangle.branch") }
+            widgetTab.tabItem { Label("Speed widget", systemImage: "speedometer") }
             checks.tabItem { Label("Checks", systemImage: "checklist") }
             about.tabItem { Label("About & privacy", systemImage: "lock.shield") }
         }
         .padding(18)
         .frame(width: 720, height: 560)
         .onAppear { launchAtLogin = settings.launchAtLogin }
+    }
+
+    /// 0.6.0 Speed widget.
+    private var widgetTab: some View {
+        Form {
+            Section("Floating speed widget") {
+                Toggle("Show widget", isOn: $settings.widgetVisible)
+                Toggle("Show download", isOn: $settings.widgetShowsDownload)
+                Toggle("Show upload", isOn: $settings.widgetShowsUpload)
+                HStack {
+                    Toggle("Show totals (download / upload since the last reset)", isOn: $settings.widgetShowsTotals)
+                    Spacer()
+                    Button("Reset totals", action: resetTotals)
+                }
+                Picker("Units", selection: $settings.speedUnit) {
+                    ForEach(SpeedUnit.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Show in bits (Mb/s, like broadband speeds)", isOn: $settings.speedInBits)
+                Toggle("Mini mode", isOn: $settings.widgetMini)
+                Toggle("Keep on top", isOn: $settings.widgetOnTop)
+                Toggle("Lock position", isOn: $settings.widgetLocked)
+                Toggle("Click-through (mouse passes through the widget)", isOn: $settings.widgetClickThrough)
+                HStack {
+                    Text("Opacity")
+                    Slider(value: $settings.widgetOpacity, in: 0.4...1)
+                    Text("\(Int(settings.widgetOpacity * 100))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                }
+                Button("Move widget back to the top-right corner", action: resetWidgetPosition)
+            }
+            Text("Live speed of the network you're connected to (Wi-Fi, Ethernet or iPhone USB), updated every second, from macOS's own counters. VPN traffic isn't counted twice. Reads only — sends nothing, needs no permission. While the widget is hidden it reads every 5 s, only to keep the totals counting (they are kept across restarts until you reset them; traffic while WiSecured isn't running isn't counted). 1 KB = 1000 bytes.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .formStyle(.grouped)
     }
 
     private var general: some View {
